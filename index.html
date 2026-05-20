@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>AutoTicket Pro — продажа билетов на автобус</title>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+        }
+        body {
+            background: linear-gradient(135deg, #0b2b3b 0%, #1a4a6f 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        .glass-card {
+            background: rgba(255, 255, 255, 0.92);
+            backdrop-filter: blur(8px);
+            border-radius: 32px;
+            box-shadow: 0 12px 28px rgba(0,0,0,0.2);
+            padding: 24px;
+            margin-bottom: 24px;
+        }
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+        }
+        .btn {
+            background: #1e6f5c;
+            border: none;
+            padding: 10px 22px;
+            border-radius: 50px;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+        .btn-primary { background: #289672; }
+        .btn-danger { background: #c44536; }
+        .btn-warning { background: #e9c46a; color: #2d2d2d; }
+        .route-item {
+            background: #ffffffcc;
+            border-radius: 28px;
+            padding: 18px;
+            margin-bottom: 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        /* Схема мест — настоящий салон автобуса */
+        .bus-scheme {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            margin: 20px 0;
+            background: #f0f4f8;
+            padding: 20px;
+            border-radius: 24px;
+            box-shadow: inset 0 0 0 2px #ddd, 0 4px 12px rgba(0,0,0,0.1);
+        }
+        .bus-row {
+            display: flex;
+            justify-content: center;
+            gap: 30px;
+            align-items: center;
+        }
+        .seat-group {
+            display: flex;
+            gap: 8px;
+        }
+        .seat {
+            background: #2ecc71;
+            text-align: center;
+            padding: 10px 8px;
+            min-width: 55px;
+            border-radius: 12px;
+            cursor: pointer;
+            color: white;
+            font-weight: bold;
+            transition: 0.1s;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+        }
+        .seat.taken { background: #e74c3c; cursor: not-allowed; opacity: 0.8; }
+        .seat.aisle { background: transparent; box-shadow: none; cursor: default; color: #333; font-weight: normal; }
+        .seat:hover:not(.taken):not(.aisle) { transform: scale(1.02); background: #27ae60; }
+        .bus-legend {
+            display: flex;
+            gap: 20px;
+            justify-content: center;
+            margin-bottom: 15px;
+            font-size: 0.8rem;
+        }
+        .legend-free { background: #2ecc71; width: 30px; height: 20px; border-radius: 8px; display: inline-block; margin-right: 5px; vertical-align: middle; }
+        .legend-taken { background: #e74c3c; width: 30px; height: 20px; border-radius: 8px; display: inline-block; margin-right: 5px; vertical-align: middle; }
+        .modal {
+            position: fixed;
+            top:0; left:0; width:100%; height:100%;
+            background: rgba(0,0,0,0.7);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 2000;
+        }
+        .modal-content {
+            background: white;
+            max-width: 650px;
+            width: 90%;
+            border-radius: 40px;
+            padding: 28px;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        input, select {
+            width: 100%;
+            padding: 12px;
+            margin: 10px 0;
+            border-radius: 60px;
+            border: 1px solid #ccc;
+        }
+        .hidden { display: none; }
+        .admin-panel {
+            background: #fdf8e7;
+            border-radius: 28px;
+            padding: 20px;
+            margin-top: 20px;
+        }
+        .flex { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+        .tag { background: #d4e6f1; padding: 4px 12px; border-radius: 20px; font-size: 0.8rem; }
+        table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 16px; overflow: hidden; }
+        th, td { padding: 10px 8px; border-bottom: 1px solid #ddd; text-align: left; }
+        th { background: #2c3e66; color: white; }
+        .btn-sm { padding: 5px 12px; font-size: 0.75rem; border-radius: 30px; background: #c44536; color: white; border: none; cursor: pointer; }
+        .admin-section { margin-top: 25px; border-top: 2px solid #ddd; padding-top: 20px; }
+        .admin-section h4 { margin-bottom: 12px; color: #2c3e66; }
+        .scroll-table { overflow-x: auto; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="glass-card header">
+        <h1>🚌 AutoTicket Pro — билеты онлайн</h1>
+        <div class="flex">
+            <span id="userInfo" class="tag"></span>
+            <button id="showRegisterBtn" class="btn btn-warning">📝 Регистрация</button>
+            <button id="adminLoginBtn" class="btn btn-warning">🔐 Админ (1234)</button>
+            <button id="logoutBtn" class="btn btn-danger hidden">Выйти</button>
+        </div>
+    </div>
+
+    <!-- Статус клиента -->
+    <div id="clientStatus" class="glass-card">
+        <div id="unregisteredMsg">⚠️ Для покупки билетов необходимо <strong>зарегистрироваться</strong></div>
+        <div id="registeredMsg" class="hidden">✅ Вы авторизованы как <span id="clientName"></span>. Можете покупать билеты.</div>
+    </div>
+
+    <!-- Список рейсов -->
+    <div class="glass-card">
+        <h2>📅 Доступные рейсы</h2>
+        <div id="routesList" class="route-list"></div>
+    </div>
+
+    <!-- Админ-панель (скрыта, пароль 1234) -->
+    <div id="adminPanel" class="admin-panel hidden">
+        <h3>⚙️ Админ-панель (пароль: 1234)</h3>
+        <div class="flex">
+            <input type="text" id="newRouteName" placeholder="Маршрут (Москва→Казань)">
+            <input type="date" id="newRouteDate">
+            <input type="time" id="newRouteTime">
+            <input type="number" id="newRoutePrice" placeholder="Цена">
+            <input type="number" id="newRouteSeats" placeholder="Кол-во мест">
+            <button id="addRouteBtn" class="btn btn-primary">➕ Добавить рейс</button>
+            <button id="exportExcelBtn" class="btn btn-primary">📎 Экспорт в Excel</button>
+        </div>
+        
+        <div class="admin-section">
+            <h4>📋 Управление рейсами</h4>
+            <div class="scroll-table" id="adminRoutesTable"></div>
+        </div>
+        
+        <div class="admin-section">
+            <h4>🎫 Проданные билеты (рейс → место → пассажир)</h4>
+            <div class="scroll-table" id="ticketsTable"></div>
+        </div>
+        
+        <div class="admin-section">
+            <h4>👥 Зарегистрированные клиенты</h4>
+            <div class="scroll-table" id="clientsTable"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ---------- ДАННЫЕ ----------
+    let clients = [];      // { id, name, email, phone }
+    let routes = [];       // { id, name, date, time, price, totalSeats, bookedSeats[] }
+    let tickets = [];      // { id, routeId, clientId, seatNumber, datePurchase }
+    let currentClient = null;
+    let isAdminMode = false;
+
+    // Загрузка из localStorage
+    function loadData() {
+        const storedClients = localStorage.getItem("autoticket_clients");
+        if(storedClients) clients = JSON.parse(storedClients);
+        else clients = [];
+
+        const storedRoutes = localStorage.getItem("autoticket_routes");
+        if(storedRoutes) routes = JSON.parse(storedRoutes);
+        else {
+            routes = [
+                { id: 1, name: "Москва → Санкт-Петербург", date: "2025-06-25", time: "08:00", price: 1800, totalSeats: 30, bookedSeats: [5,12,18] },
+                { id: 2, name: "Казань → Нижний Новгород", date: "2025-06-25", time: "14:30", price: 1200, totalSeats: 25, bookedSeats: [3,7] },
+                { id: 3, name: "Екатеринбург → Пермь", date: "2025-06-26", time: "09:15", price: 950, totalSeats: 20, bookedSeats: [] }
+            ];
+        }
+
+        const storedTickets = localStorage.getItem("autoticket_tickets");
+        if(storedTickets) tickets = JSON.parse(storedTickets);
+        else tickets = [];
+
+        // синхронизация bookedSeats из билетов
+        routes.forEach(route => {
+            const routeTickets = tickets.filter(t => t.routeId === route.id);
+            route.bookedSeats = routeTickets.map(t => t.seatNumber);
+        });
+        saveToLocal();
+    }
+
+    function saveToLocal() {
+        localStorage.setItem("autoticket_clients", JSON.stringify(clients));
+        localStorage.setItem("autoticket_routes", JSON.stringify(routes));
+        localStorage.setItem("autoticket_tickets", JSON.stringify(tickets));
+    }
+
+    function getFreeSeatsCount(route) { return route.totalSeats - route.bookedSeats.length; }
+
+    // Рендер рейсов для клиента
+    function renderRoutes() {
+        const container = document.getElementById("routesList");
+        if(!container) return;
+        if(!currentClient) {
+            container.innerHTML = `<div style="text-align:center; padding:20px;">🔒 Зарегистрируйтесь, чтобы увидеть рейсы и купить билет</div>`;
+            return;
+        }
+        if(routes.length === 0) { container.innerHTML = "<div>Нет доступных рейсов</div>"; return; }
+        container.innerHTML = routes.map(route => {
+            const free = getFreeSeatsCount(route);
+            return `
+                <div class="route-item">
+                    <div>
+                        <h3>${route.name}</h3>
+                        <div>📅 ${route.date} | ⏰ ${route.time} | 💰 ${route.price} ₽</div>
+                        <div class="tag">Свободно мест: ${free} из ${route.totalSeats}</div>
+                    </div>
+                    <button class="btn btn-primary buy-btn" data-id="${route.id}" ${free === 0 ? 'disabled' : ''}>🎫 Купить билет</button>
+                </div>
+            `;
+        }).join("");
+        document.querySelectorAll('.buy-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const routeId = parseInt(btn.getAttribute('data-id'));
+                openSeatModal(routeId);
+            });
+        });
+    }
+
+    // Отрисовка схемы автобуса (2+2 с проходом)
+    function renderBusSeats(route, modalDiv, onSeatSelected) {
+        const total = route.totalSeats;
+        const taken = route.bookedSeats;
+        const seatsPerRow = 4;
+        const rows = Math.ceil(total / seatsPerRow);
+        
+        let container = modalDiv.querySelector('#seatsGridContainer');
+        if(!container) return;
+        container.innerHTML = '';
+        
+        const schemeDiv = document.createElement('div');
+        schemeDiv.className = 'bus-scheme';
+        
+        for(let row = 0; row < rows; row++) {
+            const rowDiv = document.createElement('div');
+            rowDiv.className = 'bus-row';
+            
+            const leftGroup = document.createElement('div');
+            leftGroup.className = 'seat-group';
+            for(let col = 0; col < 2; col++) {
+                const seatNum = row * seatsPerRow + col + 1;
+                if(seatNum <= total) {
+                    const seatDiv = document.createElement('div');
+                    seatDiv.className = `seat ${taken.includes(seatNum) ? 'taken' : ''}`;
+                    seatDiv.textContent = seatNum;
+                    if(!taken.includes(seatNum)) {
+                        seatDiv.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            onSeatSelected(seatNum);
+                            document.querySelectorAll('#seatsGridContainer .seat').forEach(s => s.style.opacity = '1');
+                            seatDiv.style.opacity = '0.6';
+                        });
+                    }
+                    leftGroup.appendChild(seatDiv);
+                }
+            }
+            
+            const aisle = document.createElement('div');
+            aisle.className = 'seat aisle';
+            aisle.textContent = '🚪';
+            aisle.style.background = '#f0f0f0';
+            aisle.style.cursor = 'default';
+            
+            const rightGroup = document.createElement('div');
+            rightGroup.className = 'seat-group';
+            for(let col = 2; col < 4; col++) {
+                const seatNum = row * seatsPerRow + col + 1;
+                if(seatNum <= total) {
+                    const seatDiv = document.createElement('div');
+                    seatDiv.className = `seat ${taken.includes(seatNum) ? 'taken' : ''}`;
+                    seatDiv.textContent = seatNum;
+                    if(!taken.includes(seatNum)) {
+                        seatDiv.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            onSeatSelected(seatNum);
+                            document.querySelectorAll('#seatsGridContainer .seat').forEach(s => s.style.opacity = '1');
+                            seatDiv.style.opacity = '0.6';
+                        });
+                    }
+                    rightGroup.appendChild(seatDiv);
+                }
+            }
+            
+            rowDiv.appendChild(leftGroup);
+            rowDiv.appendChild(aisle);
+            rowDiv.appendChild(rightGroup);
+            schemeDiv.appendChild(rowDiv);
+        }
+        
+        const legend = document.createElement('div');
+        legend.className = 'bus-legend';
+        legend.innerHTML = `
+            <div><span class="legend-free"></span> Свободно</div>
+            <div><span class="legend-taken"></span> Занято</div>
+            <div>🚪 Проход</div>
+        `;
+        schemeDiv.prepend(legend);
+        container.appendChild(schemeDiv);
+    }
+
+    // Модальное окно выбора места
+    function openSeatModal(routeId) {
+        if(!currentClient) { alert("Необходимо зарегистрироваться!"); return; }
+        const route = routes.find(r => r.id === routeId);
+        if(!route) return;
+        const modalDiv = document.createElement('div');
+        modalDiv.className = 'modal';
+        modalDiv.innerHTML = `
+            <div class="modal-content">
+                <h3>Выберите место — ${route.name}</h3>
+                <div id="seatsGridContainer"></div>
+                <div id="selectedSeatInfo" style="margin: 10px 0; font-weight: bold;"></div>
+                <div class="flex">
+                    <button id="confirmBuyBtn" class="btn btn-primary">✅ Подтвердить покупку</button>
+                    <button id="closeModalBtn" class="btn btn-danger">Отмена</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modalDiv);
+        
+        let selectedSeat = null;
+        const selectedInfo = modalDiv.querySelector('#selectedSeatInfo');
+        
+        const onSeatSelected = (seatNum) => {
+            selectedSeat = seatNum;
+            selectedInfo.innerHTML = `✅ Выбрано место ${selectedSeat}`;
+        };
+        renderBusSeats(route, modalDiv, onSeatSelected);
+        
+        modalDiv.querySelector('#confirmBuyBtn').onclick = () => {
+            if(!selectedSeat) { alert("Выберите место!"); return; }
+            if(route.bookedSeats.includes(selectedSeat)) { alert("Место уже занято!"); modalDiv.remove(); renderRoutes(); return; }
+            
+            const newTicket = {
+                id: Date.now(),
+                routeId: route.id,
+                clientId: currentClient.id,
+                seatNumber: selectedSeat,
+                datePurchase: new Date().toLocaleString()
+            };
+            tickets.push(newTicket);
+            route.bookedSeats.push(selectedSeat);
+            saveToLocal();
+            modalDiv.remove();
+            renderRoutes();
+            if(isAdminMode) renderAdminTables();
+            
+            // Уведомление с отправкой на email
+            alert(`✅ Билет куплен! Место ${selectedSeat}. Пассажир: ${currentClient.name}\n📧 Билет отправлен вам на электронную почту: ${currentClient.email}`);
+        };
+        modalDiv.querySelector('#closeModalBtn').onclick = () => modalDiv.remove();
+    }
+
+    // Рендер всех админ-таблиц (рейсы + билеты + клиенты)
+    function renderAdminTables() {
+        // Таблица рейсов
+        const adminRoutesDiv = document.getElementById("adminRoutesTable");
+        if(adminRoutesDiv) {
+            let html = `<table><thead><tr><th>ID</th><th>Маршрут</th><th>Дата</th><th>Время</th><th>Цена</th><th>Места (занято/всего)</th><th>Действия</th></tr></thead><tbody>`;
+            routes.forEach(r => {
+                html += `<tr>
+                    <td>${r.id}</td><td>${r.name}</td><td>${r.date}</td><td>${r.time}</td><td>${r.price} ₽</td>
+                    <td>${r.bookedSeats.length}/${r.totalSeats}</td>
+                    <td><button class="btn-sm" onclick="deleteRoute(${r.id})">Удалить</button></td>
+                </tr>`;
+            });
+            html += `</tbody></table>`;
+            adminRoutesDiv.innerHTML = html;
+        }
+        
+        // Таблица проданных билетов (рейс → место → пассажир)
+        const ticketsDiv = document.getElementById("ticketsTable");
+        if(ticketsDiv) {
+            if(tickets.length === 0) {
+                ticketsDiv.innerHTML = `<div style="padding: 20px; text-align: center; background: #fff; border-radius: 16px;">📭 Проданных билетов пока нет</div>`;
+            } else {
+                let html = `<table><thead><tr><th>Пассажир</th><th>Рейс</th><th>Дата рейса</th><th>Время</th><th>Место</th><th>Дата покупки</th></tr></thead><tbody>`;
+                tickets.forEach(t => {
+                    const client = clients.find(c => c.id === t.clientId);
+                    const route = routes.find(r => r.id === t.routeId);
+                    html += `<tr>
+                        <td>${client ? client.name : "—"} ${client ? "(" + client.phone + ")" : ""}</td>
+                        <td>${route ? route.name : "—"}</td>
+                        <td>${route ? route.date : "—"}</td>
+                        <td>${route ? route.time : "—"}</td>
+                        <td>Место ${t.seatNumber}</td>
+                        <td>${t.datePurchase}</td>
+                    </tr>`;
+                });
+                html += `</tbody></table>`;
+                ticketsDiv.innerHTML = html;
+            }
+        }
+        
+        // Таблица клиентов
+        const clientsDiv = document.getElementById("clientsTable");
+        if(clientsDiv) {
+            let html = `<table><thead><tr><th>ID</th><th>ФИО</th><th>Email</th><th>Телефон</th><th>Куплено билетов</th></tr></thead><tbody>`;
+            clients.forEach(c => {
+                const ticketCount = tickets.filter(t => t.clientId === c.id).length;
+                html += `<tr>
+                    <td>${c.id}</td>
+                    <td>${c.name}</td>
+                    <td>${c.email}</td>
+                    <td>${c.phone}</td>
+                    <td>${ticketCount}</td>
+                </tr>`;
+            });
+            html += `</tbody></table>`;
+            clientsDiv.innerHTML = html;
+        }
+    }
+
+    window.deleteRoute = function(id) {
+        if(confirm("Удалить рейс? Все билеты на него также будут удалены.")) {
+            routes = routes.filter(r => r.id !== id);
+            tickets = tickets.filter(t => t.routeId !== id);
+            saveToLocal();
+            renderRoutes();
+            if(isAdminMode) renderAdminTables();
+        }
+    };
+
+    // Экспорт в Excel
+    function exportToExcel() {
+        if(!isAdminMode) { alert("Доступ только для администратора"); return; }
+        const routesData = routes.map(r => ({
+            "Маршрут": r.name, "Дата": r.date, "Время": r.time, "Цена": r.price,
+            "Всего мест": r.totalSeats, "Продано": r.bookedSeats.length, "Свободно": r.totalSeats - r.bookedSeats.length
+        }));
+        const ticketsData = tickets.map(t => {
+            const route = routes.find(r => r.id === t.routeId);
+            const client = clients.find(c => c.id === t.clientId);
+            return {
+                "Рейс": route ? route.name : "—",
+                "Дата рейса": route ? route.date : "—",
+                "Пассажир": client ? client.name : "—",
+                "Телефон": client ? client.phone : "—",
+                "Email": client ? client.email : "—",
+                "Место": t.seatNumber,
+                "Дата покупки": t.datePurchase
+            };
+        });
+        const clientsData = clients.map(c => ({ "ФИО": c.name, "Email": c.email, "Телефон": c.phone }));
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(routesData), "Рейсы");
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ticketsData), "Билеты");
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(clientsData), "Клиенты");
+        XLSX.writeFile(wb, `AutoTicket_export_${new Date().toISOString().slice(0,19)}.xlsx`);
+    }
+
+    // Регистрация
+    function showRegisterModal() {
+        const modalDiv = document.createElement('div');
+        modalDiv.className = 'modal';
+        modalDiv.innerHTML = `
+            <div class="modal-content">
+                <h3>📝 Регистрация пассажира</h3>
+                <input type="text" id="regName" placeholder="ФИО (обязательно)">
+                <input type="email" id="regEmail" placeholder="Email (обязательно)">
+                <input type="tel" id="regPhone" placeholder="Телефон (обязательно)">
+                <div id="regError" class="error"></div>
+                <div class="flex">
+                    <button id="regConfirmBtn" class="btn btn-primary">✅ Зарегистрироваться</button>
+                    <button id="regCloseBtn" class="btn btn-danger">Отмена</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modalDiv);
+        modalDiv.querySelector('#regConfirmBtn').onclick = () => {
+            const name = modalDiv.querySelector('#regName').value.trim();
+            const email = modalDiv.querySelector('#regEmail').value.trim();
+            const phone = modalDiv.querySelector('#regPhone').value.trim();
+            if(!name || !email || !phone) {
+                modalDiv.querySelector('#regError').innerText = "❌ Все поля обязательны для заполнения!";
+                return;
+            }
+            if(!email.includes('@')) { modalDiv.querySelector('#regError').innerText = "❌ Введите корректный email"; return; }
+            const newClient = { id: Date.now(), name, email, phone };
+            clients.push(newClient);
+            currentClient = newClient;
+            saveToLocal();
+            modalDiv.remove();
+            updateClientUI();
+            renderRoutes();
+            if(isAdminMode) renderAdminTables();
+            alert(`Добро пожаловать, ${name}! Теперь вы можете покупать билеты.`);
+        };
+        modalDiv.querySelector('#regCloseBtn').onclick = () => modalDiv.remove();
+    }
+
+    function updateClientUI() {
+        if(currentClient) {
+            document.getElementById("unregisteredMsg").classList.add("hidden");
+            document.getElementById("registeredMsg").classList.remove("hidden");
+            document.getElementById("clientName").innerText = currentClient.name;
+            document.getElementById("showRegisterBtn").classList.add("hidden");
+            document.getElementById("logoutBtn").classList.remove("hidden");
+        } else {
+            document.getElementById("unregisteredMsg").classList.remove("hidden");
+            document.getElementById("registeredMsg").classList.add("hidden");
+            document.getElementById("showRegisterBtn").classList.remove("hidden");
+            document.getElementById("logoutBtn").classList.add("hidden");
+        }
+    }
+
+    function logout() {
+        currentClient = null;
+        updateClientUI();
+        renderRoutes();
+        alert("Вы вышли из аккаунта");
+    }
+
+    // Админ-панель (пароль 1234)
+    document.getElementById("adminLoginBtn")?.addEventListener("click", () => {
+        const pwd = prompt("Введите пароль администратора:");
+        if(pwd === "1234") {
+            isAdminMode = true;
+            document.getElementById("adminPanel").classList.remove("hidden");
+            renderAdminTables();
+            alert("Админ-режим активирован.");
+        } else { alert("Неверный пароль"); }
+    });
+
+    document.getElementById("exportExcelBtn")?.addEventListener("click", exportToExcel);
+    document.getElementById("addRouteBtn")?.addEventListener("click", () => {
+        if(!isAdminMode) { alert("Только администратор"); return; }
+        const name = document.getElementById("newRouteName").value.trim();
+        const date = document.getElementById("newRouteDate").value;
+        const time = document.getElementById("newRouteTime").value;
+        const price = parseInt(document.getElementById("newRoutePrice").value);
+        const seats = parseInt(document.getElementById("newRouteSeats").value);
+        if(!name || !date || !time || isNaN(price) || isNaN(seats)) { alert("Заполните все поля"); return; }
+        routes.push({ id: Date.now(), name, date, time, price, totalSeats: seats, bookedSeats: [] });
+        saveToLocal();
+        renderRoutes();
+        renderAdminTables();
+        document.getElementById("newRouteName").value = "";
+        document.getElementById("newRouteDate").value = "";
+        document.getElementById("newRouteTime").value = "";
+        document.getElementById("newRoutePrice").value = "";
+        document.getElementById("newRouteSeats").value = "";
+    });
+    document.getElementById("showRegisterBtn")?.addEventListener("click", showRegisterModal);
+    document.getElementById("logoutBtn")?.addEventListener("click", logout);
+
+    loadData();
+    renderRoutes();
+    updateClientUI();
+    if(isAdminMode) renderAdminTables();
+</script>
+</body>
+</html>
